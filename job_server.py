@@ -2803,7 +2803,7 @@ _SCAN_WINDOW_BY_SOURCE = {
 # Announce the start of a scan in Telegram. Doubles the daily message count to
 # 32, which is why it is a switch: set False and the scan goes back to
 # reporting only its results.
-_SCAN_START_PING = True
+_SCAN_START_PING = False  # 29.11.2026, שאול: "רעשי רקע" על משימות פנימיות. רק תקלה חמורה מגיעה אליו, וקלוד מעביר אותה
 
 # Whole-scan budget. The workflow allows 25 minutes; leave room for setup,
 # Chromium install and the commit/push that follows.

@@ -138,4 +138,7 @@ else:
     if in_daily:
         print(f'[notify] daily pass: {", ".join(job_server.DAILY_SOURCES)} included')
 
-    job_server._run_notify_job(sources=srcs, always_notify=True)
+    # 29.11.2026, שאול: "אני מקבל המון התראות על משימות פנימיות... רק תקלה
+    # חמורה, ורק קלוד מתריע". הודעת "אין משרות חדשות" בכל ריצה נשלחה לטלגרם
+    # בכל שעה, ושתיקה של סורק שבור נתפסת בחדר המצב (health.py) ובקלוד, לא כאן.
+    job_server._run_notify_job(sources=srcs, always_notify=False)
