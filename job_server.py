@@ -3594,6 +3594,8 @@ def _run_notify_job(status_cb=None, sources=None, always_notify=False, scope='')
     # rather than looking the same as a source that simply had nothing new.
     stats = {src: {'raw': 0, 'done': 0, 'errors': []} for src in sources}
 
+    failed_429 = []
+
     def fetch(source, role):
         scraper = SCRAPERS.get(source)
         if not scraper:
@@ -3646,6 +3648,12 @@ def _run_notify_job(status_cb=None, sources=None, always_notify=False, scope='')
             with lock:
                 stats[source]['done'] += 1
                 stats[source]['errors'].append(f'{type(e).__name__}: {e}')
+                # 29.11.2026: תפקיד שנפל על 429 נשמר לניסיון שני בסוף הריצה.
+                # נמדד ב-6 ריצות רצופות: בחמש מהן חיפוש של תפקיד שלם נפל סופית
+                # (Head of QA פעמיים, Program Manager ועוד) ונקרא רק בסריקה
+                # הבאה, כי לינקדאין מקבל חצי מהתפקידים בכל ריצה.
+                if source == 'linkedin' and '429' in str(e):
+                    failed_429.append(role)
             print(f'  [notify] {source}/{role} error: {e}')
 
     # לינקדאין מקבל חצי מהתפקידים בכל ריצה, לסירוגין.
@@ -3676,6 +3684,24 @@ def _run_notify_job(status_cb=None, sources=None, always_notify=False, scope='')
     deadline = time.time() + _SCAN_BUDGET_SEC
     for t in threads:
         t.join(timeout=max(0.0, deadline - time.time()))
+
+    # ניסיון שני לתפקידי לינקדאין שנפלו על 429: אחרי הפסקה, ברצף ולא במקביל,
+    # ורק אם נשאר זמן בתקציב. כל תפקיד שהצליח מקטין את השגיאות ומוסיף שורות.
+    if failed_429 and deadline - time.time() > 240:
+        print(f'  [notify] retrying {len(failed_429)} linkedin role(s) after 429: {failed_429}')
+        time.sleep(60)
+        retry_roles = list(failed_429)
+        with lock:
+            stats['linkedin']['errors'] = [e for e in stats['linkedin']['errors'] if '429' not in e]
+            stats['linkedin']['done'] -= len(retry_roles)
+        for i, role in enumerate(retry_roles):
+            if deadline - time.time() < 120:
+                # לא ניסינו: חוזר להיות שגיאה, ולא נעלם מהדוח.
+                with lock:
+                    stats['linkedin']['done'] += len(retry_roles) - i
+                    stats['linkedin']['errors'] += ['Exception: LinkedIn 429 (retry skipped, out of time)'] * (len(retry_roles) - i)
+                break
+            fetch('linkedin', role)
 
     with lock:
         collected = list(results)   # stable snapshot; abandoned threads may still append
