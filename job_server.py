@@ -169,6 +169,7 @@ def _linkedin_fetch_recruiter(job):
 # against 10 from one. Five pages x nine roles is 45 requests at a 3s throttle,
 # about 160s of the 900s scan budget.
 _LINKEDIN_MAX_PAGES = 5
+_LINKEDIN_429_TRIES = 2
 _LINKEDIN_PAGE_SIZE = 10
 _LINKEDIN_ENRICH_CAP = 20
 
@@ -182,7 +183,12 @@ def _linkedin_page(role, tpr, start):
     )
     # ארבעה ניסיונות ולא שלושה, והמתנה ראשונה קצרה: עמוד שננטש הוא משרות
     # שלא נכנסו, וזה יקר יותר מעוד עשר שניות של המתנה.
-    for attempt in range(4):
+    # 30.11.2026: שני ניסיונות ולא ארבעה. נמדד ב-14 ריצות: ארבעה ניסיונות הם
+    # 100 שניות המתנה לעמוד אחד, 31 עד 41 תגובות 429 בריצה אכלו את כל תקציב
+    # ה-900 שניות, ובשש ריצות שלוש עד שבעה חיפושים בסוף התור לא רצו בכלל.
+    # תפקיד שנפל על 429 נשמר ב-failed_429 ונקרא מחדש בסוף הריצה, ולכן עדיף
+    # לוותר מהר ולחזור אליו מאשר לשרוף את הזמן של כל השאר.
+    for attempt in range(_LINKEDIN_429_TRIES):
         try:
             r = requests.get(url, headers=HEADERS, timeout=20)
             if r.status_code == 429:
@@ -194,9 +200,9 @@ def _linkedin_page(role, tpr, start):
             time.sleep(3)   # throttle: min 3s between LinkedIn requests
             return r.text
         except requests.exceptions.HTTPError:
-            if attempt == 3:
+            if attempt == _LINKEDIN_429_TRIES - 1:
                 raise
-    raise Exception('LinkedIn 429 after 4 retries')
+    raise Exception(f'LinkedIn 429 after {_LINKEDIN_429_TRIES} retries')
 
 
 def _linkedin_collect(role, time_filter, max_pages):
@@ -3669,8 +3675,14 @@ def _run_notify_job(status_cb=None, sources=None, always_notify=False, scope='')
     def _roles_for(src):
         if src != 'linkedin':
             return SCHEDULED_ROLES
-        half = _now_il().hour % 2
-        return [r for i, r in enumerate(SCHEDULED_ROLES) if i % 2 == half]
+        now = _now_il()
+        half = now.hour % 2
+        mine = [r for i, r in enumerate(SCHEDULED_ROLES) if i % 2 == half]
+        # 30.11.2026: הבקשות עוברות בתור אחד, ובריצה שנחתכת בתקציב נופלים
+        # תמיד התפקידים שבסוף הרשימה. מסובבים את נקודת ההתחלה לפי השעה, כך
+        # שכל תפקיד מקבל את ראש התור בתורו.
+        k = (now.timetuple().tm_yday * 24 + now.hour) // 2 % len(mine)
+        return mine[k:] + mine[:k]
 
     threads = [
         threading.Thread(target=fetch, args=(src, role), daemon=True)
